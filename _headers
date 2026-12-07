@@ -1,0 +1,29 @@
+# Cloudflare Pages response headers. Brief 106 PR A (proposal 94 §10 item 5): the reset page.
+#
+# The reset page holds a sign-in link in memory, so it loads nothing from any other site and sends
+# nothing anywhere but Supabase Auth. Cloudflare injects its Web Analytics beacon into HTML at the
+# edge; this policy makes the browser refuse it. "no-transform" stops Cloudflare's Email Address
+# Obfuscation from rewriting the page (it would add a same-origin script). No Referer is sent.
+# reset_headers_test.ts reads this file and checks the policy as the browser applies it.
+
+/reset
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; connect-src https://imbppnlkomsugmmzfynb.supabase.co; img-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Referrer-Policy: no-referrer
+  Cache-Control: no-store, no-transform
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+
+/reset.html
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; connect-src https://imbppnlkomsugmmzfynb.supabase.co; img-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Referrer-Policy: no-referrer
+  Cache-Control: no-store, no-transform
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+
+/reset.js
+  Cache-Control: no-cache, no-transform
+  X-Content-Type-Options: nosniff
+
+/reset.css
+  Cache-Control: no-cache, no-transform
+  X-Content-Type-Options: nosniff
