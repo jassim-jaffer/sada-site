@@ -3,8 +3,8 @@
 //   deno test --no-config --allow-read=. tests/reset/reset_words_test.ts
 //
 // The lines below are copied from 94 §18 ("The reset page"). Two keys are not in §18, and only
-// these two: 'retry', a DRAFT line waiting for Jasim's OK on the PR's words sheet (plan 119 §10,
-// Senior Dev 7 Dec), and 'switchTo', the language names the site's own pages already use
+// these two: 'retry', a new line Jasim OK'd on 7 Dec (OK sheet 129; plan 119 §10), and
+// 'switchTo', the language names the site's own pages already use
 // (index.html "العربية", ar.html "English").
 import { assertEquals } from "./assert.ts";
 

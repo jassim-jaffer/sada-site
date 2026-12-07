@@ -22,8 +22,8 @@
   var SUPABASE_KEY = 'sb_publishable_ZnV2CrnmwppnVmOGzkql4w__BJrqnI4';
   var MIN_LENGTH = 8;   // the one minimum everywhere (94 §10 item 9); the hint below is fixed to it
 
-  // 94 §18, exactly. 'retry' is a DRAFT line (plan 119 §10, Senior Dev 7 Dec): it waits for Jasim's
-  // OK on the PR's words sheet before the PR is ready.
+  // 94 §18, exactly, plus 'retry' (plan 119 §10): Jasim OK'd its English on 7 Dec (OK sheet 129);
+  // its Arabic is settled.
   var WORDS = {
     en: {
       titleRecovery: 'Choose a new password',
