@@ -54,6 +54,19 @@ Deno.test("reset.js: one Supabase address (the policy's), the publishable key, n
   assertEquals(js.includes("history.replaceState(null, '', window.location.pathname)"), true, "the link leaves the address bar");
 });
 
+Deno.test("reset.js: which of Auth's answers to the link check keep the link (none, 408, 429, 5xx) and which end it (R179-01)", async () => {
+  // The rule itself, taken from the page and run here. (Chrome resends a request answered 408 on a
+  // reused connection by itself, so the browser test can't show the page a 408; this shows the rule.)
+  const js = await read("reset.js");
+  const fn = /function tryAgainLater\(status\) \{\n[^}]*\}/.exec(js)?.[0];
+  assertEquals(typeof fn, "string", "tryAgainLater found in reset.js");
+  const tryAgainLater = new Function(`${fn}; return tryAgainLater;`)() as (s: number) => boolean;
+  const keep = [0, 408, 429, 500, 502, 503, 504, 599].filter((s) => tryAgainLater(s));
+  const end = [400, 401, 403, 404, 410, 422].filter((s) => !tryAgainLater(s));
+  assertEquals([keep, end], [[0, 408, 429, 500, 502, 503, 504, 599], [400, 401, 403, 404, 410, 422]], "kept, ended");
+  assertEquals(js.includes("refused: r.status >= 400 && r.status < 500 && !tryAgainLater(r.status)"), true, "the expired screen only for a refusal");
+});
+
 Deno.test("the emails' logo: the 4 Oct asset pack's files, byte for byte (plan 119 §2)", async () => {
   // LOGO - full asset pack (4 Oct 2026)/3 web and social/site-header-logo-horizontal@1x.png and @2x.png
   const want: Record<string, string> = {

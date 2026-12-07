@@ -14,7 +14,11 @@
 //   * a short or mismatched password sends nothing;
 //   * the link is used only on Save, sent to Auth exactly as it came ("pkce_" kept), once;
 //   * a save that fails after the link was used keeps the session, and the next press saves;
-//   * an invite has its own heading and shows the address when done;
+//   * Auth busy or failing at the link check (429, 503): the try-again line, the link kept and the
+//     next press uses it; only Auth refusing the link shows the expired screen (R179-01; the 408
+//     rule is checked in reset_headers_test.ts, as Chrome resends a 408 itself);
+//   * an invite has its own heading and shows the address when done, as Auth answers it, for both
+//     kinds of link; never an address from the URL, and none if Auth's answers carry none (R179-02);
 //   * a used link, no link, a link with an error, or a type this page doesn't serve: the expired
 //     screen, and nothing sent;
 //   * today's links (a session in the address, from Supabase's own sender) save with one call;
@@ -209,6 +213,25 @@ Deno.test("the reset page, in Chrome", async (t) => {
       await p.close();
     });
 
+    await t.step("Auth busy or failing at the link check (429, 503): the try-again line, the link kept; the next press saves", async () => {
+      // (408 is shown by reset_headers_test.ts: Chrome resends a 408 itself, so the page never sees one here.)
+      for (const status of [429, 503]) {
+        await fresh({ verifyFail: 1, verifyStatus: status });
+        const p = await open("/reset?token_hash=b106-recovery-ok&type=recovery");
+        await p.save("b106-pass-busy");
+        assertEquals([status, await p.screen(), await p.error()], [status, "form", "We couldn't save your password. Try again."], "after the first press");
+        await p.save("b106-pass-busy");
+        assertEquals([status, await p.screen()], [status, "done"], "after the second press");
+        const s = await seen();
+        assertEquals([status, s.map((x) => `${x.method} ${x.path}`)], [status, ["POST /auth/v1/verify", "POST /auth/v1/verify", "PUT /auth/v1/user"]], "calls");
+        // Compared, never printed: the link is not written to the test's output.
+        assertEquals([status, s[0].body?.token_hash === s[1].body?.token_hash, typeof s[0].body?.token_hash === "string"], [status, true, true],
+          "the same link, sent again as it came");
+        assertEquals([status, (await stub("/__stub/log")).saves.length], [status, 1], "one save");
+        await p.close();
+      }
+    });
+
     await t.step("a link already used: the expired screen", async () => {
       await fresh();
       await stub("/__stub/token", { hash: "b106-used", type: "recovery", email: "listener@example.test", used: true });
@@ -229,6 +252,29 @@ Deno.test("the reset page, in Chrome", async (t) => {
         await p.close();
       }
       assertEquals(await seen(), [], "requests Auth saw");
+    });
+
+    await t.step("today's invite links (a session in the address): the address as Auth answers the save, never the URL's", async () => {
+      await fresh();
+      const p = await open(`/reset#access_token=${IMPLICIT_SESSION}&type=invite&expires_in=3600&token_type=bearer&email=b106-from-the-url%40example.test`);
+      assertEquals(await p.js("document.getElementById('title').textContent"), "Choose your password", "heading");
+      await p.save("b106-pass-invite-today");
+      assertEquals(await p.screen(), "done", "screen");
+      assertEquals(await p.js("[document.getElementById('doneEmail').textContent, document.getElementById('doneEmail').classList.contains('hide'), document.getElementById('done').innerText.includes('from-the-url')]"),
+        ["listener@example.test", false, false], "the address, from Auth's answer");
+      await p.close();
+    });
+
+    await t.step("an invite whose Auth answers carry no address: none shown, for both kinds of link", async () => {
+      for (const url of ["/reset?token_hash=b106-invite-ok&type=invite&email=b106-from-the-url%40example.test",
+        `/reset#access_token=${IMPLICIT_SESSION}&type=invite&email=b106-from-the-url%40example.test`]) {
+        await fresh({ noEmail: true });
+        const p = await open(url);
+        await p.save("b106-pass-no-address");
+        assertEquals([await p.screen(), await p.js("[document.getElementById('doneEmail').textContent, document.getElementById('doneEmail').classList.contains('hide')]")],
+          ["done", ["", true]], url.startsWith("/reset#") ? "today's link" : "the hash link");
+        await p.close();
+      }
     });
 
     await t.step("today's links (a session in the address): one save, no link check", async () => {

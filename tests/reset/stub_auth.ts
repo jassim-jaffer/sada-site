@@ -3,8 +3,9 @@
 // tests can prove what left the browser. The real Auth rig (supabase/auth at v2.199.0) replaces it
 // for the flow tests once Jasim OKs that download.
 //
-//   POST /auth/v1/verify {type, token_hash}  → a session, or 403 "otp_expired"
-//   PUT  /auth/v1/user   {password} + Bearer → 200, 401 for an unknown session, 422 if too short
+//   POST /auth/v1/verify {type, token_hash}  → a session (with its user), or 403 "otp_expired"
+//   PUT  /auth/v1/user   {password} + Bearer → 200 with the user, 401 for an unknown session,
+//                                               422 if too short
 //
 // The test runner (never the page) drives it through /__stub/*: log, reset, set, token.
 
@@ -20,6 +21,9 @@ export type Seen = {
 };
 
 type Mode = {
+  verifyFail: number;  // the next N link checks answer verifyStatus, and leave the link unused
+  verifyStatus: number; // what a failing link check answers (503 unless set)
+  noEmail: boolean;    // neither answer carries the user's address
   putFail: number;     // the next N password saves answer putStatus
   putStatus: number;   // what a failing save answers (500 unless set)
   revoke: boolean;     // every session is refused (401), as if signed out elsewhere
@@ -38,14 +42,15 @@ export async function startStubAuth(port: number) {
   let tokens = new Map<string, { type: string; email: string; used: boolean }>();
   let sessions = new Map<string, string>(); // access token → email
   let saves: { email: string; length: number }[] = [];
-  let mode: Mode = { putFail: 0, putStatus: 500, revoke: false, noCors: false };
+  const DEFAULT_MODE: Mode = { verifyFail: 0, verifyStatus: 503, noEmail: false, putFail: 0, putStatus: 500, revoke: false, noCors: false };
+  let mode: Mode = { ...DEFAULT_MODE };
 
   function reset() {
     seen = [];
     saves = [];
     tokens = new Map(Object.entries(DEFAULT_TOKENS).map(([k, v]) => [k, { ...v, used: false }]));
     sessions = new Map([[IMPLICIT_SESSION, "listener@example.test"]]);
-    mode = { putFail: 0, putStatus: 500, revoke: false, noCors: false };
+    mode = { ...DEFAULT_MODE };
   }
   reset();
 
@@ -99,6 +104,10 @@ export async function startStubAuth(port: number) {
     seen.push(record);
 
     if (req.method === "POST" && url.pathname === "/auth/v1/verify") {
+      if (mode.verifyFail > 0) {
+        mode.verifyFail--;
+        return json(mode.verifyStatus, { code: mode.verifyStatus, msg: "stand-in failure" }, origin);
+      }
       const hash = String(body?.token_hash ?? "");
       const t = tokens.get(hash);
       if (!t || t.used || t.type !== body?.type) {
@@ -109,7 +118,7 @@ export async function startStubAuth(port: number) {
       sessions.set(access, t.email);
       return json(200, {
         access_token: access, token_type: "bearer", expires_in: 3600, refresh_token: "r-" + crypto.randomUUID(),
-        user: { id: crypto.randomUUID(), email: t.email },
+        user: mode.noEmail ? { id: crypto.randomUUID() } : { id: crypto.randomUUID(), email: t.email },
       }, origin);
     }
 
@@ -123,7 +132,7 @@ export async function startStubAuth(port: number) {
       const pw = String(body?.password ?? "");
       if (pw.length < 8) return json(422, { code: 422, error_code: "weak_password", msg: "too short" }, origin);
       saves.push({ email, length: pw.length });
-      return json(200, { id: crypto.randomUUID(), email }, origin);
+      return json(200, mode.noEmail ? { id: crypto.randomUUID() } : { id: crypto.randomUUID(), email }, origin);
     }
 
     return json(404, { msg: "not here" }, origin);

@@ -10,6 +10,10 @@
 //     injected.
 //   * If saving fails after the link was used, the verified session stays in memory and Save tries
 //     again with it (item 3).
+//   * If Auth can't answer the link check (unreachable, 408, 429 or a 5xx), the link stays in memory
+//     and Save tries it again; only Auth refusing the link itself shows the expired screen (R179-01).
+//   * After an invite the done screen shows the account's address only as Auth's own answer gives it,
+//     never from the address bar; with no address in Auth's answers it shows none (R179-02).
 //   * English or Arabic, from the browser's languages, with a switch (item 6). The words are 94 §18's,
 //     exactly; reset_words_test.ts checks them character for character.
 //
@@ -71,7 +75,7 @@
     type: 'recovery',     // 'recovery' or 'invite'
     tokenHash: null,      // the link, exactly as it came; cleared once the password is saved
     session: null,        // the verified session's access token; kept if a save fails
-    email: null,          // the address the session belongs to (shown after an invite)
+    email: null,          // the account's address, only from Auth's answers (shown after an invite)
     screen: 'form',       // 'form' | 'invalid' | 'done'
     error: null,          // the key of the line in the error box, or null
     busy: false
@@ -135,6 +139,17 @@
     return false;
   }
 
+  // An address from one of Auth's answers, or null. Never from the URL.
+  function addressIn(user) {
+    return user && typeof user.email === 'string' && user.email ? user.email : null;
+  }
+
+  // Auth couldn't answer (no answer, a timeout, too many requests, a server fault): nothing about the
+  // link was decided, so it is kept and Save tries it again.
+  function tryAgainLater(status) {
+    return status === 0 || status === 408 || status === 429 || status >= 500;
+  }
+
   function call(method, path, body, bearer) {
     var headers = { 'apikey': SUPABASE_KEY, 'Content-Type': 'application/json' };
     if (bearer) headers['Authorization'] = 'Bearer ' + bearer;
@@ -173,20 +188,26 @@
       : call('POST', '/auth/v1/verify', { type: state.type, token_hash: state.tokenHash }).then(function (r) {
           if (r.ok && r.body.access_token) {
             state.session = r.body.access_token;
-            state.email = (r.body.user && r.body.user.email) || null;
+            state.email = addressIn(r.body.user);
             return { ok: true };
           }
-          return { ok: false, unreachable: r.status === 0 };
+          // Only Auth refusing the link (a 4xx other than 408 and 429) ends it.
+          return { ok: false, refused: r.status >= 400 && r.status < 500 && !tryAgainLater(r.status) };
         });
 
     verified.then(function (v) {
       if (!v.ok) {
-        if (v.unreachable) state.error = 'retry';
-        else { state.screen = 'invalid'; state.tokenHash = null; }
+        if (v.refused) { state.screen = 'invalid'; state.tokenHash = null; }
+        else state.error = 'retry';   // the link is kept; Save tries it again
         return null;
       }
       return call('PUT', '/auth/v1/user', { password: pw }, state.session).then(function (r) {
-        if (r.ok) { saved(); return; }
+        if (r.ok) {
+          // The saved account's own address, as Auth answers it (today's links carry none before this).
+          state.email = addressIn(r.body) || state.email;
+          saved();
+          return;
+        }
         if (r.status === 401 || r.status === 403) {
           // The verified session is no longer accepted: only a new link helps.
           state.session = null;
